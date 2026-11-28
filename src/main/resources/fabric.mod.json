@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "highway-scan",
+  "version": "${version}",
+  "name": "Highway Scan",
+  "description": "Flies nether highways in elytra bounce mode, detects trails of previously loaded chunks and investigates them.",
+  "authors": [
+    "highway-scan"
+  ],
+  "contact": {},
+  "icon": "assets/highway-scan/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "meteor": [
+      "com.highwayscan.HighwayScanAddon"
+    ]
+  },
+  "accessWidener": "highway-scan.accesswidener",
+  "mixins": [
+    "highway-scan.mixins.json"
+  ],
+  "custom": {
+    "meteor-client:color": "225,120,25",
+    "modmenu": {
+      "parent": {
+        "id": "meteor-client"
+      }
+    }
+  },
+  "depends": {
+    "java": ">=21",
+    "minecraft": ["${mc_version}"],
+    "meteor-client": "*"
+  }
+}

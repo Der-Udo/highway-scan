@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "com.highwayscan.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ElytraRecastMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
