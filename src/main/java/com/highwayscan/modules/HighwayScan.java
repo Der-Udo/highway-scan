@@ -234,6 +234,15 @@ public class HighwayScan extends Module {
         .build()
     );
 
+    public final Setting<Integer> roadClearanceChunks = sgInvestigate.add(new IntSetting.Builder()
+        .name("road-clearance-chunks")
+        .description("Trail goals nearer than this to the centre line of any known highway, in chunks and as the crow flies, are never picked -- the road itself is no trail. 0 turns the clearance off.")
+        .defaultValue(5)
+        .min(0)
+        .sliderRange(0, 12)
+        .build()
+    );
+
     public final Setting<Integer> timeoutSeconds = sgInvestigate.add(new IntSetting.Builder()
         .name("timeout-seconds")
         .description("The one timeout of an investigation, in seconds. On the way to the trail, getting no nearer for this long logs the account off. Along the trail, getting no nearer to a goal for this long logs off too, and standing in one chunk this long turns the account back. On the way back, getting no nearer heads for the nearest known highway instead, and not arriving at all logs off. Found off the road while following, the account takes the way back to the nearest known road under the same rules. 0 waits for ever.")
@@ -835,7 +844,19 @@ public class HighwayScan extends Module {
             : new TrailGoals.Source[]{TrailGoals.Source.Recent, TrailGoals.Source.Old, TrailGoals.Source.Ancient};
     }
 
-    /** A goal passed beside the road worth turning for: behind the heading, within the activation range, not on a side that is passed. */
+    /** Whether a goal is one no pick takes: the road's own ground ahead of the turn, or the road itself within road-clearance-chunks. */
+    private boolean skipped(ChunkPos goal) {
+        return returnArea.contains(goal) || nearRoad(goal);
+    }
+
+    /** Whether a goal chunk's centre lies within road-clearance-chunks, as the crow flies, of the nearest known highway's centre line. */
+    private boolean nearRoad(ChunkPos goal) {
+        int clearance = roadClearanceChunks.get();
+        if (clearance <= 0) return false;
+        return NetherHighways.nearest(goal.getCenterX(), goal.getCenterZ()).distance < clearance * 16.0;
+    }
+
+    /** A goal passed beside the road worth turning for: behind the heading, within the activation range, not on a side that is passed, not the road itself. */
     private ChunkPos passedTrailGoal() {
         //both sides passed: the road is flown and nothing is turned for
         if (passTrailsLeft.get() && passTrailsRight.get()) return null;
@@ -848,7 +869,7 @@ public class HighwayScan extends Module {
 
         for (TrailGoals.Source source : investigationSources()) {
             ChunkPos found = trails().investigationGoal(from, yaw, source, MIN_INVESTIGATE_RANGE,
-                hwInvestigateActivationRange.get(), scanHighwayMinAngle.get(), passTrailsLeft.get(), passTrailsRight.get(), returnArea::contains);
+                hwInvestigateActivationRange.get(), scanHighwayMinAngle.get(), passTrailsLeft.get(), passTrailsRight.get(), this::skipped);
             inRange += trails().candidatesInRange;
             behind += trails().candidatesBehind;
 
@@ -1016,9 +1037,10 @@ public class HighwayScan extends Module {
     /**
      * The next goal along the trail being investigated: the goal in follow range most in line with
      * the way the trail has been going, recent trail first. Nothing is skipped but the road's own
-     * ground: the hunt hides no goal of its own (goals are taken out by the analysis, and by the hunt
-     * only at the investigate radius without a logoff), and a goal beyond the investigate radius is
-     * returned for the caller to end the investigation on.
+     * ground -- the return area ahead of the turn, and any known highway within road-clearance-chunks:
+     * the hunt hides no goal of its own (goals are taken out by the analysis, and by the hunt only at
+     * the investigate radius without a logoff), and a goal beyond the investigate radius is returned
+     * for the caller to end the investigation on.
      */
     private ChunkPos nextTrailGoal() {
         double movedX = mc.player.getX() - trailFromX;
@@ -1031,9 +1053,9 @@ public class HighwayScan extends Module {
         double yaw = trailYaw;
 
         for (TrailGoals.Source source : investigationSources()) {
-            //goals the account is already standing at are not picks, nor the road's own ground ahead:
-            //a goal in the return area is never followed
-            ChunkPos next = trails().closeGoal(yaw, source, GOAL_REACHED_CHUNKS * 16.0, MAX_FOLLOW_RANGE, returnArea::contains);
+            //goals the account is already standing at are not picks, nor the road's own ground: a goal
+            //in the return area, or within the road clearance of any known highway, is never followed
+            ChunkPos next = trails().closeGoal(yaw, source, GOAL_REACHED_CHUNKS * 16.0, MAX_FOLLOW_RANGE, this::skipped);
             if (next != null) return next;
         }
 
