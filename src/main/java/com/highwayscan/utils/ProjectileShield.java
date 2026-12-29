@@ -110,7 +110,7 @@ public final class ProjectileShield {
 
     /** Anything in the air that is going to arrive, or null. */
     public static ProjectileEntity incoming(MinecraftClient mc, double range, double miss) {
-        Vec3d at = mc.player.getEntityPos().add(0, mc.player.getHeight() / 2, 0);
+        Vec3d at = mc.player.getPos().add(0, mc.player.getHeight() / 2, 0);
 
         for (Entity entity : mc.world.getEntities()) {
             if (!(entity instanceof ProjectileEntity shot)) continue;
@@ -119,13 +119,13 @@ public final class ProjectileShield {
             Vec3d velocity = shot.getVelocity();
             if (velocity.lengthSquared() < 0.01) continue;
 
-            Vec3d toPlayer = at.subtract(shot.getEntityPos());
+            Vec3d toPlayer = at.subtract(shot.getPos());
             if (toPlayer.length() > range) continue;
 
             double along = toPlayer.dotProduct(velocity);
             if (along <= 0) continue;
 
-            Vec3d nearest = shot.getEntityPos().add(velocity.multiply(along / velocity.lengthSquared()));
+            Vec3d nearest = shot.getPos().add(velocity.multiply(along / velocity.lengthSquared()));
             if (nearest.distanceTo(at) > miss) continue;
 
             return shot;
@@ -137,7 +137,7 @@ public final class ProjectileShield {
     //the first place in the shot's way, a block or so out from the account, that a block can go
     public static BlockPos spot(MinecraftClient mc, ProjectileEntity shot, Predicate<BlockPos> keepClear) {
         Vec3d eye = mc.player.getEyePos();
-        Vec3d towards = shot.getEntityPos().subtract(eye);
+        Vec3d towards = shot.getPos().subtract(eye);
         if (towards.lengthSquared() < 1) return null;
         towards = towards.normalize();
 

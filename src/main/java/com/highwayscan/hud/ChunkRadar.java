@@ -33,8 +33,8 @@ import static meteordevelopment.meteorclient.MeteorClient.mc;
 
 /**
  * A map of the chunks around the account: the terrain age and the old chunks the analysis has
- * written down, the trail goals the hunt follows, the hunt's goal and return spot, the highway
- * network, and the account itself with its travel direction.
+ * written down, the trail goals the hunt follows -- the phase trails among them -- the hunt's goal
+ * and return spot, the highway network, and the account itself with its travel direction.
  */
 public class ChunkRadar extends HudElement {
     public static final HudElementInfo<ChunkRadar> INFO = new HudElementInfo<>(HighwayScanAddon.HUD_GROUP, "chunk-radar", "Shows the chunk data around the account.", ChunkRadar::new);
@@ -106,7 +106,7 @@ public class ChunkRadar extends HudElement {
 
     private final Setting<Boolean> renderTrailGoals = sgGeneral.add(new BoolSetting.Builder()
         .name("render-trail-goals")
-        .description("Shows the trail goals: where the recent, 1.12 and ancient trails reach the edge of what has been seen.")
+        .description("Shows the trail goals: where the recent, 1.12 and ancient trails reach the edge of what has been seen, and the phase trails' chunks, visited ones fainter.")
         .defaultValue(true)
         .build()
     );
@@ -150,7 +150,7 @@ public class ChunkRadar extends HudElement {
     private final Setting<Boolean> showInvestigateRange = sgGeneral.add(new BoolSetting.Builder()
         .name("show-investigate-range")
         .description("Draws the hunt's HW-investigate-activation-range as a circle around the account, at that distance in the map's scale, and the two edges of the scan-highway-min-angle cone about the travel direction as lines from the account: a trail goal counts when it is inside the circle and outside the cone. Drawn like the chunks are, beyond the element's square when it is wider than that.")
-        .defaultValue(true)
+        .defaultValue(false)
         .build()
     );
 
@@ -191,8 +191,8 @@ public class ChunkRadar extends HudElement {
 
     private final Setting<SettingColor> newChunkColor = sgColors.add(new ColorSetting.Builder()
         .name("new-chunk-color")
-        .description("Color of chunks generated for the account.")
-        .defaultValue(new SettingColor(0, 22, 133, 225))
+        .description("Color of chunks generated for the account; fully transparent by default, so only what was already there stands out.")
+        .defaultValue(new SettingColor(0, 22, 133, 0))
         .build()
     );
 
@@ -214,6 +214,13 @@ public class ChunkRadar extends HudElement {
         .name("ancient-goal-color")
         .description("Color of the ancient trail's goals.")
         .defaultValue(new SettingColor(255, 120, 40, 255))
+        .build()
+    );
+
+    private final Setting<SettingColor> phaseGoalColor = sgColors.add(new ColorSetting.Builder()
+        .name("phase-goal-color")
+        .description("Color of the phase chunks the edge scan found; visited ones are drawn fainter.")
+        .defaultValue(new SettingColor(120, 255, 150, 255))
         .build()
     );
 
@@ -497,6 +504,19 @@ public class ChunkRadar extends HudElement {
             Color col = newChunkColor.get();
             for (Map.Entry<ChunkPosSerializable, Integer> entry : region.oldChunks.entrySet()) {
                 if (entry.getValue() == NEW_CHUNK) p.quad(entry.getKey(), col);
+            }
+        }
+
+        //the phase trail is drawn from the region, not from the hunt's goal map, so the visited
+        //chunks -- no goals any more -- stay on the map
+        if (renderTrailGoals.get()) {
+            Color detected = phaseGoalColor.get();
+            Color visited = new Color(detected.r, detected.g, detected.b, detected.a * 2 / 5);
+
+            for (Map.Entry<ChunkPosSerializable, Integer> entry : region.goalsPhase.entrySet()) {
+                int value = entry.getValue();
+                if (value == 0) continue;
+                p.quad(entry.getKey(), value < 0 ? visited : detected);
             }
         }
     }

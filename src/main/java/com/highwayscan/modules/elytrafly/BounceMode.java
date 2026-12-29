@@ -18,7 +18,6 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
 import net.minecraft.network.packet.s2c.play.PlayerPositionLookS2CPacket;
-import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 
@@ -254,7 +253,7 @@ public class BounceMode {
 
     /** Records the ground covered this tick, and says every ten seconds how fast the bounce is going. */
     private void trackSpeed() {
-        Vec3d pos = mc.player.getEntityPos();
+        Vec3d pos = mc.player.getPos();
 
         if (lastPos != null) {
             double step = Math.hypot(pos.x - lastPos.x, pos.z - lastPos.z);
@@ -334,8 +333,8 @@ public class BounceMode {
     }
 
     public static boolean checkConditions(ClientPlayerEntity player) {
-        BlockState blockState = player.getBlockStateAtPos();
-        boolean isClimbing = blockState.isIn(BlockTags.CLIMBABLE) && !blockState.isIn(BlockTags.CAN_GLIDE_THROUGH);
+        //1.21.4 has no CAN_GLIDE_THROUGH tag: the vanilla climbing check stands in for the ladder test
+        boolean isClimbing = player.isClimbing();
         return !player.getAbilities().flying && !player.hasVehicle() && !isClimbing && !player.isTouchingWater()
             && !player.hasStatusEffect(StatusEffects.LEVITATION);
     }

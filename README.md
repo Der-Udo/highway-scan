@@ -1,8 +1,13 @@
 # Highway Scan
 
-A Meteor Client addon for Minecraft **1.21.11** (Meteor `1.21.11-SNAPSHOT`, Fabric Loader 0.18.2,
-Yarn `1.21.11+build.3`, Loom 1.14, Gradle 9.2, Java 21). It flies nether highways, reads the chunks
-that arrive for signs of earlier visitors, and follows those trails on foot. 
+A Meteor Client addon for Minecraft **1.21.4** (Meteor `1.21.4-SNAPSHOT`, Fabric Loader 0.16.14,
+Yarn `1.21.4+build.8`, Loom 1.14, Gradle 9.2, Java 21). It flies nether highways, reads the chunks
+that arrive for signs of earlier visitors, and follows those trails on foot.
+
+This is the 1.21.4 build of the addon (branch `v2-1.21.4`), for servers still on that version. The
+1.21.11 build is branch `v2`; the two differ only in the version catalog
+(`gradle/libs.versions.toml`) and a handful of renamed Minecraft and Meteor members, and are
+otherwise the same code with the same settings and data files.
 
 # HOW TO USE =======================================================================================
 
@@ -31,7 +36,23 @@ arrives is read:
   before has not;
 - **terrain age** -- from marker blocks introduced by known game updates: 1.19+ (ancient debris,
   nether gold ore, blackstone, ...), 1.12 (nether quartz ore, andesite, granite, ...) or ancient
-  (none of them).
+  (none of them);
+- **chunk edges** -- the edge scan (`edge-scan`, on): in the nether and the overworld, every border
+  between two loaded chunks is looked along for a wall face standing exactly on it -- solid on one
+  side, open on the other: air, lava, water or the plants that grow in water -- and the largest
+  connected piece of such face on the border is measured, positions with a structure block
+  (`edge-wall-ignored-blocks`) on either side left out. The column is y 14 to 119 in the nether and
+  from y 48 up to the top of the chunk's blocks in the overworld. Terrain that stops dead
+  at a chunk border is a seam: the chunk on one side was generated at another time than the one on
+  the other. A chunk with a piece of more than `edge-wall-size-nether` (240) or
+  `edge-wall-size-overworld` (120) blocks on its east or south border is a **phase chunk** -- a piece
+  of a **phase trail**, a run of chunks generated at another time than all the ground around them,
+  which is the footprint of whoever had them loaded; with `filter-1-12-trail-edges` (off) only among
+  1.19+ ground two chunks out on every side, a 5x5, since a seam against 1.12 or ancient ground is
+  the edge of the old world, which the 1.12 and ancient trails already follow. `render-wall-faces`
+  (off) draws the measured pieces in the world as panes on the border, seams in `wall-seam-color`,
+  lesser pieces in `wall-piece-color`, within `wall-face-distance` (128) blocks of the account and
+  from `wall-face-min-size` (1) blocks up.
 
 Where an old chunk or old terrain reaches the edge of what has been seen a **trail goal** is
 written. A goal beside or behind the road is a trail crossing it: the flight stops, the account
@@ -40,6 +61,18 @@ turns for it with baritone on foot (digging where it has to), follows the trail 
 stopped -- so the trail it may not follow further is not turned for again -- walks back to where it
 turned aside and flies on. With `log-on-investigate-max-range` it logs off instead once the trail has
 led that far, and clears nothing.
+
+A phase chunk is a goal where it lies, told in chat, with a chime when `ping-phase-trails` (off)
+says so. What the hunt
+turns for is its `scan-mode`: `Trails` (default) the recent, 1.12 and ancient
+trails as before, `PhaseTrails` the phase trails alone, `Both` phase trails first. A phase trail is
+picked like any other goal -- beside or behind the heading, within the activation range, outside
+`road-clearance-chunks` of the highway -- and the flight stops for it. What follows is
+`phase-trail-action`: `Investigate` (default) walks it goal by goal like any trail, and the phase
+goals reached are marked visited rather than cleared, so the trail stays on the map; `Stop` leaves
+the account where the flight stopped, rings a bell and switches `highway-scan`
+off, for a person to take over; `LogOff` disconnects. `Stop` and `LogOff` also act when an
+investigation along another trail runs into a phase trail.
 
 Everything else is upkeep: worn elytras swapped,
 a regear from the ender chest when something runs out, kill aura when hit at walking pace, the game clock
@@ -51,14 +84,14 @@ switch in its "Companion modules" group, all on by default but `toggle-auto-time
 
 | Module | Purpose |
 | --- | --- |
-| `highway-scan` | The highway scan: flying, trail detection, investigation on foot, the way back, supplies and logoffs. Nether only. `travel-dir` is one of the eight highway headings and is what the flight and the pick of a trail to turn for go by; along a trail, the next goal is the one most in line with the way the trail has been going. The way back ends on the very block the account turned aside at, at the road's standing height. Following is the road: found on the ground, or with the flight off, more than three blocks from the nearest known road's centre line or from its standing height (ElytraFly's `yLevel` + 1) -- after a regear, a rejoin, a flight that started or ended beside the road, a walk another module took it on -- the account stops flying, turns for no trail, and takes the way back to the nearest point of the known network, its column and then the block to stand on there, under the way back's timeouts; it flies on from there. Trail goals in the return area -- the road's own ground ahead of where the account turned aside -- are never picked, nor goals within `road-clearance-chunks` (5) of the centre line of any known highway, as the crow flies, so the road itself is never taken for a trail; an investigation ends when nothing else is left to follow. Outside the nether the hunt pauses; on arriving in a world it gives the inventory four seconds to come in, and an inventory with nothing in it at all is not judged for fifteen seconds. Ancient terrain is detected, saved and drawn like the rest; `filter-ancient` (off) keeps the ancient trail out of the investigation: turn it on when processing is slow, since a chunk the analysis read before all of its blocks arrived looks ancient when it is not. The hunt hides no goal, and deletes goals in one case only: an investigation that reaches `HW-max-investigate-range` without logging off clears every trail goal within 320 blocks (the follow range) of the account before the way back, so the trail it may not follow further is not turned for again; otherwise only the analysis takes a goal out, once the chunks around it have come in, which is what following a trail does to the goals along it; a goal gone that way counts as reached once the account is within `goal-near-chunks` (8) of it. A goal the account gets no nearer to for `timeout-seconds` logs it off, on the way to the trail and along it alike, and a next goal beyond `HW-max-investigate-range` ends the investigation as reaching that range does: a logoff with `log-on-investigate-max-range`, else the sweep and the way back. With `log-debug` on, every pass says why nothing was turned for. `pass-trails-left` and `pass-trails-right` let trails on that side of the road -- left and right as seen along the travel direction -- pass without turning for them; with both ticked the account only flies the highway. |
+| `highway-scan` | The highway scan: flying, trail detection, investigation on foot, the way back, supplies and logoffs. Nether only. `travel-dir` is one of the eight highway headings and is what the flight and the pick of a trail to turn for go by; along a trail, the next goal is the one most in line with the way the trail has been going. The way back ends on the very block the account turned aside at, at the road's standing height. Following is the road: found on the ground, or with the flight off, more than three blocks from the nearest known road's centre line or from its standing height (ElytraFly's `yLevel` + 1) -- after a regear, a rejoin, a flight that started or ended beside the road, a walk another module took it on -- the account stops flying, turns for no trail, and takes the way back to the nearest point of the known network, its column and then the block to stand on there, under the way back's timeouts; it flies on from there. Trail goals in the return area -- the road's own ground ahead of where the account turned aside -- are never picked, nor goals within `road-clearance-chunks` (5) of the centre line of any known highway, as the crow flies, so the road itself is never taken for a trail; an investigation ends when nothing else is left to follow. Outside the nether the hunt pauses; on arriving in a world it gives the inventory four seconds to come in, and an inventory with nothing in it at all is not judged for fifteen seconds. Ancient terrain is detected, saved and drawn like the rest; `filter-ancient` (off) keeps the ancient trail out of the investigation: turn it on when processing is slow, since a chunk the analysis read before all of its blocks arrived looks ancient when it is not. The hunt hides no goal, and deletes goals in one case only: an investigation that reaches `HW-max-investigate-range` without logging off clears every trail goal within 320 blocks (the follow range) of the account before the way back, so the trail it may not follow further is not turned for again; otherwise only the analysis takes a goal out, once the chunks around it have come in, which is what following a trail does to the goals along it; a goal gone that way counts as reached once the account is within `goal-near-chunks` (8) of it. A goal the account gets no nearer to for `timeout-seconds` logs it off, on the way to the trail and along it alike, and a next goal beyond `HW-max-investigate-range` ends the investigation as reaching that range does: a logoff with `log-on-investigate-max-range`, else the sweep and the way back. With `log-debug` on, every pass says why nothing was turned for. `pass-trails-left` and `pass-trails-right` let trails on that side of the road -- left and right as seen along the travel direction -- pass without turning for them; with both ticked the account only flies the highway. `scan-mode` says what is turned for: `Trails` (the recent, 1.12 and ancient trails), `PhaseTrails` (the edge scan's phase trails) or `Both` (phase trails first); `phase-trail-action` (`Investigate`) says what follows the stop for a phase trail: the walk, a halt with the module off and a bell (`Stop`), or a logoff (`LogOff`). Phase goals within 48 blocks of the account while it investigates are marked visited, not cleared, and the 320-block sweep marks them visited too; the chat says, when the module is switched on, if the mode follows phase trails but `chunk-analysis` has `edge-scan` off. |
 | `addon-elytra-fly` | Bounce mode, the highway stuck detector and the set-back recovery. The heading is its `travel-dir`, one of the eight highway headings, set when it turns on: switched on by hand, the account's yaw snapped to the nearest heading; started by HighwayScan, HighwayScan's `travel-dir`. The pitch is the fixed `pitch`; the Dynamic pitch group is obstacle evasion only (flatter `obstacle-pitch` while a block sticks out of the floor ahead). The centre of the road comes from the highway definitions (`NetherHighways`). |
 | `auto-regear` | Regears from a shulker box in the ender chest. See below. |
-| `chunk-analysis` | Reads chunks as they arrive: old/new chunk, terrain age, trail goals. |
+| `chunk-analysis` | Reads chunks as they arrive: old/new chunk, terrain age, trail goals; and, with `edge-scan` (on), the borders between neighbouring chunks in the nether and the overworld: the largest connected wall face on each border (air, lava, water and water plants count as open), the phase chunks a face of more than `edge-wall-size-nether` (240) or `edge-wall-size-overworld` (120) blocks makes, `filter-1-12-trail-edges` (off) to keep seams against old ground out, `edge-wall-ignored-blocks` for the structures' walls, the chime (`ping-phase-trails`, off) and the in-world drawing of the measured pieces (`render-wall-faces` with its min size, distance, shape mode and colors). Each border is scanned once, when both of its chunks are loaded. |
 | `chunk-data-manager` | Saves and loads the chunk data as JSON region files under `addon-chunk-data/<Dimension>/`, unloading regions further than `region-max-dist`. |
 | `auto-timer` | Slows the game down in proportion to how near the nearest unloaded chunk is; full speed in danger and for `join-grace-seconds` (8) after a join. |
 | `anchor-alert` | Warns (chat, sound, optionally a logoff) about an uncharged respawn anchor nearby. |
-| HUD `chunk-radar` | Terrain age, old/new chunks, the three kinds of trail goals, the hunt's goal and return area, the highway network, the account and its travel direction, and (`show-investigate-range`) the investigate activation range as a circle round the account with the edges of the min-angle cone as lines, drawn beyond the element's square like the chunks when it is wider than that. |
+| HUD `chunk-radar` | Terrain age, old/new chunks, the four kinds of trail goals -- phase chunks in `phase-goal-color`, visited ones fainter -- the hunt's goal and return area, the highway network, the account and its travel direction, and (`show-investigate-range`, off) the investigate activation range as a circle round the account with the edges of the min-angle cone as lines, drawn beyond the element's square like the chunks when it is wider than that. |
 
 ### Chat output
 
@@ -69,9 +102,9 @@ Each module that says anything in chat has a **Chat** settings group with a swit
 
 | Module | Switches |
 | --- | --- |
-| `highway-scan`, `auto-regear`, `addon-elytra-fly` | `log-important`, `log-debug` |
+| `highway-scan`, `auto-regear`, `addon-elytra-fly`, `chunk-analysis` | `log-important`, `log-debug` |
 | `anchor-alert`, `chunk-data-manager` | `log-important` |
-| `auto-timer`, `chunk-analysis` | `log-debug` |
+| `auto-timer` | `log-debug` |
 
 They only switch the chat; the game log is written either way.
 
@@ -173,8 +206,13 @@ can be compared flight for flight.
 
 One JSON file per 32x32-chunk region, `addon-chunk-data/<Dimension>/<regX>.<regZ>.json`, holding
 `regX`, `regZ`, `dimension` and a `maps` object with one object per populated map (`terrainAge`,
-`oldChunks`, `goalsRecent`, `goals1d12`, `goalsAncient`), each keyed `"x,z"` by chunk. Maps under
-other names are skipped when a file is read. Files are written when a region leaves memory, when
+`oldChunks`, `goalsRecent`, `goals1d12`, `goalsAncient`, `wallEast`, `wallSouth`, `goalsPhase`),
+each keyed `"x,z"` by chunk. `wallEast` under `x,z` is the size of the largest connected wall face
+the edge scan found on the border between chunks (x, z) and (x+1, z), `wallSouth` the one to
+(x, z+1); `goalsPhase` is 2 for a phase chunk the scan found and -2 once the account has been
+there. Maps under other names are skipped when a file is read -- which drops an earlier version's
+mismatch counts (`edgeEast`, `edgeSouth`, `edgeValues`) -- and the phase goals it predicted (1, -1)
+are dropped too. Files are written when a region leaves memory, when
 the world is left and when the game closes; an unchanged region is not rewritten.
 
 ## Building
@@ -187,28 +225,25 @@ The jar lands in `build/libs/`.
 
 ## Installing
 
-Mods folder, Fabric Loader 0.18.2 or newer on Minecraft 1.21.11, Java 21:
+Mods folder, Fabric Loader 0.16.14 or newer on Minecraft 1.21.4, Java 21:
 
-- `meteor-client-1.21.11-*.jar` -- Meteor itself. It bundles everything else it needs (the Fabric
-  API modules it uses, orbit, starscript and so on); a separate Fabric API is not required.
-- Baritone for 1.21.11, any one of:
-  - `baritone-api-fabric-1.17.0.jar` from a local build of Baritone's `1.21.11` branch
+- `meteor-client-1.21.4-*.jar` -- Meteor itself (its `1.21.4` branch). It bundles everything else
+  it needs (the Fabric API modules it uses, orbit, starscript and so on); a separate Fabric API is
+  not required.
+- Baritone for 1.21.4, either of:
+  - `baritone-api-fabric-1.13.1-*.jar` from a local build of Baritone's `1.21.4` branch
     (`./gradlew :fabric:build -Pavailable_loaders=fabric`, output in `dist/`). The `api` or the
     `unoptimized` jar; not the `standalone` jar, whose API classes are renamed, which this addon
     cannot call.
-  - `baritone-fabric-<version>.jar` from a local build of the `Nevarielle/baritone-1.21.11` fork
-    (`./gradlew :fabric:build`; the plain remapped jar in `fabric/build/libs/`, named after
-    `git describe`, e.g. `baritone-fabric-0.1.0-1-g2f48d71b.jar`). The build ends in a failed
-    ProGuard step, which only concerns the shrunk copies; the plain jar is complete.
-  - `baritone-1.21.11-SNAPSHOT.jar`, Meteor's Baritone build, from
-    https://maven.meteordev.org/snapshots/meteordevelopment/baritone/1.21.11-SNAPSHOT/.
+  - `baritone-1.21.4-SNAPSHOT.jar`, Meteor's Baritone build, from
+    https://maven.meteordev.org/snapshots/meteordevelopment/baritone/1.21.4-SNAPSHOT/.
 
-  All three ship the same `baritone.api` package, which is all the addon uses; the mod id does not
+  Both ship the same `baritone.api` package, which is all the addon uses; the mod id does not
   matter. The addon keeps its Baritone calls in one class (`pathing.BaritoneBridge`) that is only
   loaded once a Baritone is found, so without one the addon still loads: `highway-scan`,
   `auto-regear` and `addon-elytra-fly` then switch themselves off again the moment they are turned
   on and say in chat that Baritone is missing. The other modules and the HUD work without it.
-- `highway-scan-1.0.0.jar` -- this addon.
+- `highway-scan-1.0.0+1.21.4.jar` -- this addon.
 
 Optional and compatible: Sodium 0.8.7+, Lithium 0.21.3+, Iris, ModMenu, ViaFabricPlus. Meteor
 refuses to load beside OptiFabric, Feather, Origins and MoreChatHistory.

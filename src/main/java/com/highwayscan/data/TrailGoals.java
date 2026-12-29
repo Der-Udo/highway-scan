@@ -15,18 +15,19 @@ import static meteordevelopment.meteorclient.MeteorClient.mc;
 /**
  * Reads the trail goals out of the chunk data and picks the one to fly at.
  *
- * Three sources, each a map in the regions: the recent trail (chunks that had already been loaded
+ * Four sources, each a map in the regions: the recent trail (chunks that had already been loaded
  * when they arrived, written by ChunkAnalysis as it tells old chunks from new ones), the 1.12 trail
- * (chunks whose terrain carries a 1.12-era marker block) and the ancient trail (chunks with no
- * marker block from 1.12 or later). Each is accumulated over every resident region of the account's
- * dimension into one map, and that map is kept until the chunk data changes.
+ * (chunks whose terrain carries a 1.12-era marker block), the ancient trail (chunks with no marker
+ * block from 1.12 or later) and the phase trail (chunks the edge scan found a seam at; a phase goal
+ * the account has visited is kept in the map as a negative number and is no goal here). Each is accumulated over every resident region of
+ * the account's dimension into one map, and that map is kept until the chunk data changes.
  *
  * Two picks: the investigation goal -- a goal behind the account, off to the side of the highway,
  * which is what a trail crossing the road looks like from the road -- and the close goal, the one
  * best in line with a heading within follow range, which is how a trail is followed goal by goal.
  */
 public final class TrailGoals {
-    public enum Source { Recent, Old, Ancient }
+    public enum Source { Recent, Old, Ancient, Phase }
 
     private final ChunkDataManager chunkData;
 
@@ -55,6 +56,7 @@ public final class TrailGoals {
                 case Recent -> region.goalsRecent;
                 case Old -> region.goals1d12;
                 case Ancient -> region.goalsAncient;
+                case Phase -> region.goalsPhase;
             };
 
             for (Map.Entry<ChunkPosSerializable, Integer> entry : stored.entrySet()) {

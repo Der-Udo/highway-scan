@@ -34,6 +34,7 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -47,8 +48,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * saves and loads the regions as JSON files under {@code addon-chunk-data/<Dimension>/}.
  *
  * Regions further than region-max-dist from the account are written and dropped from memory;
- * regions within it are read back in. Everything else -- which chunk is a trail, where the goals
- * are -- is written and read through the put/get accessors below by ChunkAnalysis and the hunt.
+ * regions within it are read back in. Everything else -- which chunk is a trail, what the edge scan
+ * counted along its borders, where the goals are -- is written and read through the put/get
+ * accessors below by ChunkAnalysis and the hunt.
  */
 public class ChunkDataManager extends Module {
     public static final String DATA_DIR = "addon-chunk-data";
@@ -78,7 +80,7 @@ public class ChunkDataManager extends Module {
     private final ChatLog chat = ChatLog.importantOnly(this);
 
     public ChunkDataManager() {
-        super(HighwayScanAddon.CATEGORY, "chunk-data-manager", "Saves and loads the chunk data (terrain age, old chunks and trail goals) as region files.");
+        super(HighwayScanAddon.CATEGORY, "chunk-data-manager", "Saves and loads the chunk data (terrain age, old chunks, chunk edges and trail goals) as region files.");
 
         //the region writer is a daemon thread, so it would die with the JVM -- what is still in
         //memory when the game closes is queued, and whatever is queued gets written first
@@ -489,9 +491,79 @@ public class ChunkDataManager extends Module {
         if (accessRegion(chunkPos).goalsAncient.remove(new ChunkPosSerializable(chunkPos)) != null) goalDataChanged();
     }
 
+    //--- the edge scan ---------------------------------------------------------------------------------
+    //
+    //A border is kept once, under the chunk on its west or north side: wallEast under (x, z) is the
+    //border between (x, z) and (x + 1, z), wallSouth the one between (x, z) and (x, z + 1). The value
+    //is the size of the largest connected piece of wall face the edge scan measured on the border.
+
+    /** The wall piece size measured on the border east or south of a chunk, -1 while it has not been scanned. */
+    public int getWall(ChunkPos chunkPos, boolean east) {
+        ChunkDataRegion region = accessRegion(chunkPos);
+        return (east ? region.wallEast : region.wallSouth).getOrDefault(new ChunkPosSerializable(chunkPos), -1);
+    }
+
+    /** Writes the wall piece size measured on the border east or south of a chunk. */
+    public void putWall(ChunkPos chunkPos, boolean east, int size) {
+        ChunkDataRegion region = accessRegion(chunkPos);
+        (east ? region.wallEast : region.wallSouth).put(new ChunkPosSerializable(chunkPos), size);
+    }
+
+    //--- the phase trail -------------------------------------------------------------------------------
+    //
+    //goalsPhase holds PHASE_DETECTED for a chunk the edge scan found a seam at, negated once the
+    //account has been there, so the chunk stays on the map but is no goal any more.
+    public static final int PHASE_DETECTED = 2;
+
+    /** A chunk's phase value, 0 when it has none: positive a goal, negative a visited one. */
+    public int getPhaseGoal(ChunkPos chunkPos) {
+        return accessRegion(chunkPos).goalsPhase.getOrDefault(new ChunkPosSerializable(chunkPos), 0);
+    }
+
+    public void putPhaseGoal(ChunkPos chunkPos, int value) {
+        if (!insideWorld(chunkPos)) return;
+        accessRegion(chunkPos).goalsPhase.put(new ChunkPosSerializable(chunkPos), value);
+        goalDataChanged();
+    }
+
     /**
-     * Every goal of every source within a radius of a point, in the account's dimension, taken out:
-     * the hunt's sweep at the investigate radius. The regions the radius reaches are made resident
+     * Every phase goal within a radius of a point, in the account's dimension, marked visited: no
+     * goal any more, but still a known piece of the trail. Returns how many were.
+     */
+    public int markPhaseVisitedWithin(double x, double z, double radius) {
+        Dimension dimension = PlayerUtils.getDimension();
+        int chunkRadius = (int) Math.ceil(radius / 16) + 1;
+        int centreChunkX = Math.floorDiv((int) Math.floor(x), 16);
+        int centreChunkZ = Math.floorDiv((int) Math.floor(z), 16);
+
+        int marked = 0;
+        for (int regX = RegionPos.toRegionCoord(centreChunkX - chunkRadius); regX <= RegionPos.toRegionCoord(centreChunkX + chunkRadius); regX++) {
+            for (int regZ = RegionPos.toRegionCoord(centreChunkZ - chunkRadius); regZ <= RegionPos.toRegionCoord(centreChunkZ + chunkRadius); regZ++) {
+                ChunkDataRegion region = accessRegion(new ChunkPos(RegionPos.toChunkCoords(regX), RegionPos.toChunkCoords(regZ)), dimension);
+                marked += markVisitedWithin(region.goalsPhase, x, z, radius);
+            }
+        }
+
+        if (marked > 0) goalDataChanged();
+        return marked;
+    }
+
+    private static int markVisitedWithin(ConcurrentHashMap<ChunkPosSerializable, Integer> goals, double x, double z, double radius) {
+        int marked = 0;
+        for (Map.Entry<ChunkPosSerializable, Integer> entry : goals.entrySet()) {
+            if (entry.getValue() == null || entry.getValue() <= 0) continue;
+            ChunkPos chunk = entry.getKey().toChunkPos();
+            if (Math.hypot(chunk.getCenterX() - x, chunk.getCenterZ() - z) > radius) continue;
+            goals.put(entry.getKey(), -entry.getValue());
+            marked++;
+        }
+        return marked;
+    }
+
+    /**
+     * Every goal of every source within a radius of a point, in the account's dimension, taken out
+     * -- phase goals marked visited instead, since a phase chunk stays a piece of its trail -- the
+     * hunt's sweep at the investigate radius. The regions the radius reaches are made resident
      * first, so no goal escapes by lying in one still on disk. Returns how many went.
      */
     public int removeGoalsWithin(double x, double z, double radius) {
@@ -507,6 +579,7 @@ public class ChunkDataManager extends Module {
                 removed += removeWithin(region.goalsRecent, x, z, radius);
                 removed += removeWithin(region.goals1d12, x, z, radius);
                 removed += removeWithin(region.goalsAncient, x, z, radius);
+                removed += markVisitedWithin(region.goalsPhase, x, z, radius);
             }
         }
 

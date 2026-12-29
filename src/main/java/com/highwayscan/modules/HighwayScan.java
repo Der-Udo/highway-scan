@@ -17,7 +17,7 @@ import meteordevelopment.meteorclient.settings.SettingGroup;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.systems.modules.combat.AutoEXP;
-import meteordevelopment.meteorclient.systems.modules.combat.AutoLog;
+import meteordevelopment.meteorclient.systems.modules.misc.AutoLog;
 import meteordevelopment.meteorclient.systems.modules.combat.AutoTotem;
 import meteordevelopment.meteorclient.systems.modules.combat.KillAura;
 import meteordevelopment.meteorclient.systems.modules.misc.AutoReconnect;
@@ -36,7 +36,9 @@ import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.client.sound.PositionedSoundInstance;
 import net.minecraft.network.packet.s2c.common.DisconnectS2CPacket;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
@@ -51,8 +53,9 @@ import java.util.Set;
  * The highway scan.
  *
  * The account flies a nether highway in the addon's ElytraFly's Bounce mode while ChunkAnalysis
- * reads the chunks coming in. A trail -- old chunks or old terrain running off to the side of the
- * road, as the goals beside the highway show it -- stops the flight: the account investigates it
+ * reads the chunks coming in. A trail -- old chunks, old terrain or, by scan-mode, a phase trail (a
+ * seam in the terrain the edge scan found) running off to the side of the road, as the goals beside
+ * the highway show it -- stops the flight: the account investigates it
  * with baritone on foot, digging where it has to, goal by goal up to a distance from the road, and
  * then walks back to where it turned aside and flies on. It can log off instead once it has
  * followed a trail that far, which is what the option is for.
@@ -96,6 +99,13 @@ public class HighwayScan extends Module {
         .name("travel-dir")
         .description("The direction of travel along the highway: the heading flown, the one the goals are judged against, and the one handed to addon-elytra-fly when the flight starts.")
         .defaultValue(Heading.SouthEast)
+        .build()
+    );
+
+    public final Setting<Mode> mode = sgGeneral.add(new EnumSetting.Builder<Mode>()
+        .name("scan-mode")
+        .description("What the hunt turns for. Trails: the recent, 1.12 and ancient trails the chunk analysis writes down. PhaseTrails: the phase trails of its edge scan -- seams in the terrain where a chunk was generated at another time than its neighbours. Both: phase trails first, then the rest.")
+        .defaultValue(Mode.Trails)
         .build()
     );
 
@@ -177,6 +187,13 @@ public class HighwayScan extends Module {
         .name("log-on-investigate-max-range")
         .description("Log off once an investigation has reached HW-max-investigate-range from the road, or its next goal lies beyond it: the trail goes on, somebody is about. Off, every trail goal within 320 blocks of the account is cleared there instead, so the trail is not turned for again, and the account goes back to the road.")
         .defaultValue(true)
+        .build()
+    );
+
+    public final Setting<PhaseTrailAction> phaseTrailAction = sgInvestigate.add(new EnumSetting.Builder<PhaseTrailAction>()
+        .name("phase-trail-action")
+        .description("What happens once the flight has stopped for a phase trail -- a seam the chunk analysis's edge scan found, picked like any trail goal: beside or behind the heading, within HW-investigate-activation-range, not within road-clearance-chunks of the highway. Investigate: walk it as any trail. Stop: stay where the flight stopped and switch highway-scan off, with a bell, for a person to take over. LogOff: disconnect. Stop and LogOff also act when an investigation's next goal turns out to be a phase trail. Only with a scan-mode that turns for phase trails.")
+        .defaultValue(PhaseTrailAction.Investigate)
         .build()
     );
 
@@ -369,6 +386,12 @@ public class HighwayScan extends Module {
 
     public enum Status { Following, Investigating, Backtracking }
 
+    /** What the hunt turns for: the chunk analysis's trails, the edge scan's phase trails, or both with phase trails first. */
+    public enum Mode { Trails, PhaseTrails, Both }
+
+    /** What follows the stop for a phase trail: the walk any trail gets, a halt with the module off, or a logoff. */
+    public enum PhaseTrailAction { Investigate, Stop, LogOff }
+
     public Status status = Status.Following;
 
     //the goal being flown or walked at, the spot an investigation comes back to and the way it was
@@ -383,7 +406,7 @@ public class HighwayScan extends Module {
     private TrailGoals trails;
 
     public HighwayScan() {
-        super(HighwayScanAddon.CATEGORY, "highway-scan", "Flies the nether highway, investigates trails of previously loaded chunks beside it and comes back to the road.");
+        super(HighwayScanAddon.CATEGORY, "highway-scan", "Flies the nether highway, investigates the trails beside it -- old chunks, old terrain or phase trails -- and comes back to the road.");
     }
 
     public static HighwayScan get() {
@@ -580,6 +603,12 @@ public class HighwayScan extends Module {
         arm(AutoTimer.class, toggleAutoTimer);
 
         arm(AutoEXP.class, toggleAutoExp);
+
+        //the edge scan is the analysis's: a mode that follows phase trails has nothing to follow without it
+        ChunkAnalysis analysis = Modules.get().get(ChunkAnalysis.class);
+        if (mode.get() != Mode.Trails && analysis != null && !analysis.edgeScan.get()) {
+            chat.important("[HighwayScan] scan-mode " + mode.get() + " follows phase trails, but chunk-analysis has edge-scan off -- no phase trail will be found");
+        }
     }
 
     /** Switches a companion module on, when its switch in the Companion modules group says so and it is off. */
@@ -830,18 +859,58 @@ public class HighwayScan extends Module {
         stopFlying();
         waitingCounter++;
 
-        chat.important("[HighwayScan] trail goal beside the road at " + trail + " (" + waitingCounter + " of " + WAIT_ITERATIONS + ")");
+        boolean phase = trails().sourceOf(trail) == TrailGoals.Source.Phase;
+        chat.important("[HighwayScan] " + (phase ? "phase trail" : "trail goal") + " beside the road at " + trail + " (" + waitingCounter + " of " + WAIT_ITERATIONS + ")");
 
         if (waitingCounter > WAIT_ITERATIONS) {
+            //a phase trail is a rare find: by phase-trail-action it is left for a person to look at
+            if (phase && phaseTrailAction.get() != PhaseTrailAction.Investigate) {
+                actOnPhaseTrail(trail, "beside the road");
+                return;
+            }
+
             startInvestigation(trail);
         }
     }
 
-    //the sides the investigation looks on: the first switch on wins, none means every side
+    /**
+     * The phase-trail-action that is not an investigation. Stop: the flight and any walk end where the
+     * account is, a bell tells of the find, and the module switches itself off so nothing resumes
+     * on its own -- what happens next is for a person to decide. LogOff: the account disconnects.
+     */
+    private void actOnPhaseTrail(ChunkPos trail, String where) {
+        String what = "phase trail " + where + " at " + trail;
+
+        if (phaseTrailAction.get() == PhaseTrailAction.LogOff) {
+            chat.important("LOGOUT: " + what);
+            disconnect(what);
+            return;
+        }
+
+        chat.important("STOP: " + what + " -- highway-scan switched off");
+        HighwayScanAddon.LOG.info("HighwayScan: stopped -- {}", what);
+
+        stopFlying();
+        Pathing.cancel();
+        mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.BLOCK_BELL_USE, 1.0f, 1.0f));
+
+        if (isActive()) toggle();
+    }
+
+    //the sources the hunt turns for and follows, in the order they are tried: by scan-mode, phase
+    //trails first where they are followed at all, and the ancient trail kept out by filter-ancient
     private TrailGoals.Source[] investigationSources() {
-        return filterAncient.get()
-            ? new TrailGoals.Source[]{TrailGoals.Source.Recent, TrailGoals.Source.Old}
-            : new TrailGoals.Source[]{TrailGoals.Source.Recent, TrailGoals.Source.Old, TrailGoals.Source.Ancient};
+        List<TrailGoals.Source> sources = new ArrayList<>();
+
+        if (mode.get() != Mode.Trails) sources.add(TrailGoals.Source.Phase);
+
+        if (mode.get() != Mode.PhaseTrails) {
+            sources.add(TrailGoals.Source.Recent);
+            sources.add(TrailGoals.Source.Old);
+            if (!filterAncient.get()) sources.add(TrailGoals.Source.Ancient);
+        }
+
+        return sources.toArray(new TrailGoals.Source[0]);
     }
 
     /** Whether a goal is one no pick takes: the road's own ground ahead of the turn, or the road itself within road-clearance-chunks. */
@@ -1097,6 +1166,10 @@ public class HighwayScan extends Module {
             return;
         }
 
+        //a phase goal the account stands at has been looked at: visited -- no goal any more, but
+        //still a piece of the trail on the map and in its fit. The analysis never takes these out
+        if (mode.get() != Mode.Trails) chunkData().markPhaseVisitedWithin(mc.player.getX(), mc.player.getZ(), GOAL_REACHED_CHUNKS * 16.0);
+
         if (investigateIdle()) {
             abandonInvestigation("stood in " + mc.player.getChunkPos() + " for " + timeoutSeconds.get() + "s");
             return;
@@ -1169,6 +1242,12 @@ public class HighwayScan extends Module {
             } else {
                 chat.debug("investigate waiting for chunks to load");
             }
+            return;
+        }
+
+        //a trail that leads into a phase trail is the find phase-trail-action is for, as at the road
+        if (phaseTrailAction.get() != PhaseTrailAction.Investigate && trails().sourceOf(next) == TrailGoals.Source.Phase) {
+            actOnPhaseTrail(next, "along the trail");
             return;
         }
 

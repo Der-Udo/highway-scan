@@ -818,7 +818,7 @@ public class AutoRegear extends Module {
     private void onInventory(InventoryEvent event) {
         if (mc.player == null) return;
 
-        int syncId = event.packet.syncId();
+        int syncId = event.packet.getSyncId();
         if (syncId != mc.player.playerScreenHandler.syncId && syncId == mc.player.currentScreenHandler.syncId) {
             filledSyncId = syncId;
         }
@@ -1329,13 +1329,13 @@ public class AutoRegear extends Module {
     }
 
     private ItemEntity nearestShulkerDrop() {
-        Vec3d from = shulkerPos != null ? Vec3d.ofCenter(shulkerPos) : mc.player.getEntityPos();
+        Vec3d from = shulkerPos != null ? Vec3d.ofCenter(shulkerPos) : mc.player.getPos();
         ItemEntity best = null;
         double bestDist = 10 * 10;
         for (Entity e : mc.world.getEntities()) {
             if (!(e instanceof ItemEntity item)) continue;
             if (!allowedShulkerItem(item.getStack().getItem())) continue;
-            double dist = item.getEntityPos().squaredDistanceTo(from);
+            double dist = item.getPos().squaredDistanceTo(from);
             if (dist < bestDist) {
                 bestDist = dist;
                 best = item;
@@ -1859,12 +1859,12 @@ public class AutoRegear extends Module {
 
     private boolean hostileMobNear() {
         double radius = mobPauseRadius.get();
-        Vec3d at = mc.player.getEntityPos();
+        Vec3d at = mc.player.getPos();
 
         for (Entity entity : mc.world.getEntities()) {
             if (entity == mc.player) continue;
             if (!threatening(entity)) continue;
-            if (entity.getEntityPos().distanceTo(at) <= radius) return true;
+            if (entity.getPos().distanceTo(at) <= radius) return true;
         }
 
         return false;

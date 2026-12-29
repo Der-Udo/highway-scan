@@ -342,7 +342,7 @@ public class AddonElytraFly extends Module {
         if (manDist < stuckDist.get()) {
             unstuckSelf();
         } else {
-            previousPos = mc.player.getEntityPos();
+            previousPos = mc.player.getPos();
         }
     }
 
@@ -452,7 +452,7 @@ public class AddonElytraFly extends Module {
     private void finishRecovery() {
         recovery = Recovery.NONE;
         faceTravelDirection();
-        previousPos = mc.player.getEntityPos();
+        previousPos = mc.player.getPos();
         stuckTimer = 0;
         bounce.resume();
     }
@@ -506,7 +506,7 @@ public class AddonElytraFly extends Module {
 
     /** Puts the stuck detector back to rest. */
     public void clearStuck() {
-        if (mc.player != null) previousPos = mc.player.getEntityPos();
+        if (mc.player != null) previousPos = mc.player.getPos();
         stuckTimer = -stuckTimeframe.get();
     }
 
@@ -525,7 +525,7 @@ public class AddonElytraFly extends Module {
         }
 
         if (PlayerUtils.getDimension() == Dimension.Nether && stuckDetection.get()) {
-            if (previousPos == null) previousPos = mc.player.getEntityPos();
+            if (previousPos == null) previousPos = mc.player.getPos();
 
             stuckTimer++;
 
